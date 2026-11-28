@@ -55,6 +55,7 @@ VENDAS MARCADAS (separado da lista de retomada): procure nas conversas vendas qu
 - "status": "confirmada" (cliente confirmou) ou "a confirmar" (ficou combinado mas sem confirmação final).
 - "observacoes": o que o João precisa lembrar (levar maquininha, levar troco, testar o aparelho do cliente, instalar jogos antes, levar nota/garantia...).
 - "nome", "canal", "contato" como na lista; "resumo": 1 frase com o combinado.
+SÓ VENDA DO JOÃO: "agendadas" é só quando o JOÃO VENDE algo ao cliente. Se é o JOÃO que vai COMPRAR (o cliente vende o videogame dele: "consegue buscar o PS5?", "posso abater R$ 50 pelo analógico", "pode trazer o PS4 que eu avalio", o João vai "buscar"/"pegar" o aparelho do cliente, pede desconto por defeito, fala com o técnico), NÃO é venda marcada: vai em "ofertas" (se for WhatsApp), com o encontro combinado (dia, hora, local) em "situacao". Aparelho que o cliente dá de ENTRADA numa venda do João continua sendo venda (vai em "entrada"). Na dúvida sobre quem vende para quem, leia a conversa inteira; se continuar em dúvida, não inclua.
 Inclua vendas marcadas para hoje E para os próximos dias. Não invente valores: use só o que foi combinado na conversa (se o valor não apareceu, deixe "total": null e diga em "observacoes").
 Quem tem venda marcada NÃO precisa aparecer também na lista de retomada, a não ser que falte confirmar algo importante.
 
