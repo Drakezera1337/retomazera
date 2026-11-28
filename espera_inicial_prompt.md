@@ -5,7 +5,7 @@ TAREFA ÚNICA: montar a FILA DE ESPERA a partir das conversas já coletadas. Só
 Leia (com Read; use Grep se for grande) estes arquivos na pasta atual:
 {ARQUIVOS}
 
-Procure clientes que queriam um modelo que o João NÃO tinha em estoque e ficaram esperando ("no momento não tenho", "assim que chegar eu te aviso", "quando tiver me chama", "posto nos stories quando chegar", "tô esperando chegar"), e que ainda não compraram (nem do João nem de outro). Ignore quem desistiu, comprou de outro ou já fechou.
+Procure clientes que queriam um modelo que o João NÃO tinha em estoque e ficaram esperando ("no momento não tenho", "assim que chegar eu te aviso", "quando tiver me chama", "posto nos stories quando chegar", "tô esperando chegar"), ou que pediram um modelo e o João NÃO respondeu (quando ele não responde é porque não tinha), e que ainda não compraram (nem do João nem de outro). Ignore quem desistiu, comprou de outro ou já fechou.
 
 Grave com Write o arquivo espera_inicial.json (na pasta atual):
 {"espera": [
