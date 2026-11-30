@@ -415,7 +415,45 @@ def orcamento_aprovado(acoes, k, e):
 def posicao_fila(acoes, k, e):
     """Ordem da fila: orçamento aprovado mais alto primeiro; depois a ordem do João (▲▼); depois quem entrou antes."""
     lista = acoes.get("ordem:" + (e.get("familia") or ""), {}).get("lista") or []
-    return (-orcamento_aprovado(acoes, k, e), lista.index(k) if k in lista else 10 ** 6, e.get("desde") or "")
+    return (0 if e.get("prioridade") else 1, -orcamento_aprovado(acoes, k, e),
+            lista.index(k) if k in lista else 10 ** 6, e.get("desde") or "")
+
+
+# Prioridade pedida pelo João para um cliente que ainda não apareceu nas coletas: fica pendente aqui (nome +
+# família) e é aplicada quando a análise registrar esse cliente na fila. Cliente com "prioridade" vai para o topo.
+PRIO_PENDENTE = os.path.join(BASE_DIR, "espera_prioridade.json")
+
+
+def _norm_nome(t):
+    t = unicodedata_sem_acento(str(t or "")).lower()
+    return re.findall(r"[a-z]+", t)
+
+
+def aplicar_prioridade_pendente(reg):
+    try:
+        with open(PRIO_PENDENTE, encoding="utf-8") as f:
+            pend = json.load(f)
+    except (OSError, ValueError):
+        return False
+    resta, mudou = [], False
+    for p in pend:
+        alvo = _norm_nome(p.get("nome"))
+        desde = time.strftime("%Y-%m-%d", time.localtime((p.get("ts") or 0) / 1000))
+        # nome completo bate; ou só o primeiro nome, em quem entrou na fila a partir do dia do pedido
+        achou = [k for k, v in reg.items() if v.get("familia") == p.get("familia") and alvo
+                 and (all(w in _norm_nome(v.get("nome")) for w in alvo)
+                      or (_norm_nome(v.get("nome"))[:1] == alvo[:1] and (v.get("desde") or "") >= desde))]
+        if achou:
+            for k in achou:
+                reg[k]["prioridade"] = p.get("ts") or int(time.time() * 1000)
+            print(f"[espera] prioridade aplicada: {p.get('nome')} -> {achou}")
+            mudou = True
+        else:
+            resta.append(p)
+    if mudou:
+        with open(PRIO_PENDENTE, "w", encoding="utf-8") as f:
+            json.dump(resta, f, ensure_ascii=False, indent=1)
+    return mudou
 
 
 def registrar_espera(lista, origem_data):
@@ -439,6 +477,7 @@ def registrar_espera(lista, origem_data):
         if orc:
             reg[k]["orcamento"] = orc
             reg[k]["aprovado"] = bool(x.get("aprovado"))
+    aplicar_prioridade_pendente(reg)
     limite = (date.today() - timedelta(days=120)).isoformat()
     reg = {k: v for k, v in reg.items() if (v.get("desde") or "") >= limite}
     gravar_espera(reg)
@@ -1186,6 +1225,7 @@ def lancar_vendas_gestao(acoes):
                             _desfazer(con, feito)  # formulário editado: refaz com os dados novos
                         reg[k] = _lancar(con, g)
                         print(f"[gestão] venda lançada: {', '.join(i['nome'][:40] for i in reg[k]['itens'])}")
+                        _abrir_gestao("Retomazera: venda lançada")
                     else:
                         # NUNCA desfaz uma venda na Gestão automaticamente. Em 22/11/2026 uma lista de ações
                         # incompleta (internet caindo + análise da ronda) fez o Retomazera "desfazer" 4 vendas
@@ -1207,6 +1247,20 @@ def lancar_vendas_gestao(acoes):
     if mudou:
         threading.Thread(target=publicar_gist, daemon=True).start()
     return mudou
+
+
+def _abrir_gestao(motivo):
+    """Gravou no banco com a Gestão fechada → abre a Gestão para enviar ao celular (Gestao/abrir_gestao.py)."""
+    def _rodar():
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("abrir_gestao", r"D:\Loja\Programa\Gestao\abrir_gestao.py")
+            m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+            if m.abrir_se_fechada(motivo):
+                print(f"[gestão] {time.strftime('%H:%M:%S')} Gestão aberta para enviar ao celular ({motivo})")
+        except Exception as ex:  # noqa: BLE001
+            print(f"[gestão] não consegui abrir a Gestão: {ex}")
+    threading.Thread(target=_rodar, daemon=True).start()
 
 
 # --------------------------------------------------------------------------- Gist
