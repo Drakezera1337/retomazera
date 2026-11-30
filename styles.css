@@ -184,3 +184,12 @@ input, select, textarea { font-size: 16px !important; }
 .grupo-canal[open] { padding-bottom: 6px; }
 
 img.ampliavel { cursor: zoom-in; }
+
+/* PC: aproveita a largura — conteúdo mais largo e os grupos de videogame lado a lado em colunas.
+   No celular (tela estreita) nada muda: .vg-grade é um bloco comum e os grupos ficam um embaixo do outro. */
+@media (min-width: 1100px) {
+  main { padding-left: max(24px, calc((100% - 1800px) / 2)); padding-right: max(24px, calc((100% - 1800px) / 2)); }
+  .vg-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 14px; align-items: start; margin: 10px 0; }
+  .vg-grade > .grupo-fila { margin: 0; min-width: 0; }
+  .vg-grade > .grupo-fila:not([open]) { align-self: start; }
+}
