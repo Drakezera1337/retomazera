@@ -851,7 +851,7 @@ function telaEspera() {
   };
   const vaiUsar = (e) => { const u = aloc.porChave[e.chave]; if (aloc.comVenda.has(`${chaveCliente(e)}|${e.familia}`)) return '💰 Já tem venda marcada desse modelo (sai da fila quando concluir)'; return !u ? '' : u.situacao === 'disponivel' ? `✅ Vai usar: ${u.nome || u.item} (custo ${brlV(u.custo)})` : `🔮 Previsto (chegando): ${u.nome || u.item} (custo ${brlV(u.custo)})`; };
   return `<h1>⏳ Fila de espera</h1><p class="sub">Clientes esperando um modelo sem estoque. Quando a Gestão tiver o item em "Aguardando venda", você recebe a notificação e eles aparecem na aba Hoje. Videogame disponível vai para o primeiro da fila que ele atende; o que está chegando só mostra a previsão e vai para quem for o primeiro quando chegar — quem aprovou o orçamento mais alto fica na frente (💰 para marcar o valor que o cliente aprovou); entre orçamentos iguais, use ▲ ▼ para mudar a prioridade.</p>
-    ${Object.keys(porFamilia).length ? '<div class="vg-grade">' + Object.entries(porFamilia).map(([f, l]) => `<details class="grupo-fila" data-fam="${esc(f)}" ${filaAberta(f) ? 'open' : ''}><summary><span class="gf-nome">${esc(f)}</span> <span class="gf-n">${l.length} na fila${S.estoque.filter((u) => u.familia === f).length ? ` · ${S.estoque.filter((u) => u.familia === f).length} unidade(s) na Gestão` : ''}</span>${l.some((e) => e.chegou) ? ' <span class="chip vend">🔔 tem no estoque</span>' : ''}</summary>${blocoEstoque(f)}${((ord) => gruposPorCanal(`fila:${f}`, ord, { pend: false, rotulo: 'na fila', render: (e) => { const i = ord.indexOf(e), arr = ord; return `<div class="ordem-fila"><b>${i + 1}º da fila</b><span>${e.prioridade ? '<span class="chip vend">⭐ prioridade</span>' : ''}${orcAprovado(e) ? `<span class="chip vend">💰 aprovou ${esc(brlV(orcAprovado(e)))}</span>` : ''}<button class="btn btn-mini" data-orc="${esc(e.chave)}">💰</button><button class="btn btn-mini" data-mover="${esc(e.chave)}" data-dir="-1" ${i && nivelFila(arr[i - 1]) === nivelFila(e) ? '' : 'disabled'}>▲ Subir</button><button class="btn btn-mini" data-mover="${esc(e.chave)}" data-dir="1" ${i < arr.length - 1 && nivelFila(arr[i + 1]) === nivelFila(e) ? '' : 'disabled'}>▼ Descer</button></span></div>${cardEspera(e, Boolean(e.chegou), vaiUsar(e))}`; } }))(filaOrdenada(l))}</details>`).join('') + '</div>' : '<div class="vazio">Ninguém na fila de espera.</div>'}`;
+    ${Object.keys(porFamilia).length ? '<div class="vg-grade">' + ordenarVG(Object.keys(porFamilia), (f) => porFamilia[f].length).map((f) => [f, porFamilia[f]]).map(([f, l]) => `<details class="grupo-fila" data-fam="${esc(f)}" ${filaAberta(f) ? 'open' : ''}><summary><span class="gf-nome">${esc(f)}</span> <span class="gf-n">${l.length} na fila${S.estoque.filter((u) => u.familia === f).length ? ` · ${S.estoque.filter((u) => u.familia === f).length} unidade(s) na Gestão` : ''}</span>${l.some((e) => e.chegou) ? ' <span class="chip vend">🔔 tem no estoque</span>' : ''}</summary>${blocoEstoque(f)}${((ord) => gruposPorCanal(`fila:${f}`, ord, { pend: false, rotulo: 'na fila', render: (e) => { const i = ord.indexOf(e), arr = ord; return `<div class="ordem-fila"><b>${i + 1}º da fila</b><span>${e.prioridade ? '<span class="chip vend">⭐ prioridade</span>' : ''}${orcAprovado(e) ? `<span class="chip vend">💰 aprovou ${esc(brlV(orcAprovado(e)))}</span>` : ''}<button class="btn btn-mini" data-orc="${esc(e.chave)}">💰</button><button class="btn btn-mini" data-mover="${esc(e.chave)}" data-dir="-1" ${i && nivelFila(arr[i - 1]) === nivelFila(e) ? '' : 'disabled'}>▲ Subir</button><button class="btn btn-mini" data-mover="${esc(e.chave)}" data-dir="1" ${i < arr.length - 1 && nivelFila(arr[i + 1]) === nivelFila(e) ? '' : 'disabled'}>▼ Descer</button></span></div>${cardEspera(e, Boolean(e.chegou), vaiUsar(e))}`; } }))(filaOrdenada(l))}</details>`).join('') + '</div>' : '<div class="vazio">Ninguém na fila de espera.</div>'}`;
 }
 
 // ---------------------------------------------------------------- comprar: gente querendo vender videogame (WhatsApp)
@@ -1078,6 +1078,10 @@ const FAMILIAS_VG = [['PS5', /\bps ?5\b|playstation ?5/], ['PS4 Pro', /\bps ?4 ?
   ['PS3', /\bps ?3\b|playstation ?3/], ['PS2', /\bps ?2\b|playstation ?2/], ['Xbox Series X', /series ?x\b/],
   ['Xbox Series S', /series ?s\b/], ['Xbox One', /xbox ?one/], ['Xbox 360', /xbox ?360/], ['Nintendo Switch', /switch/],
   ['PS Vita', /vita/], ['PSP', /\bpsp\b/], ['iPhone', /iphone/]];
+// ordem fixa dos grupos de videogame (pedido do João): PS5 > Series S > PS4 > PS3 > Xbox One > Switch > o resto > Outros
+const ORDEM_VG = ['PS5', 'Xbox Series S', 'PS4', 'PS4 Pro', 'PS3', 'Xbox One', 'Nintendo Switch'];
+function posVG(f) { const i = ORDEM_VG.indexOf(f === 'Switch' ? 'Nintendo Switch' : f); return f === 'Outros' ? 1e6 : i < 0 ? 1e3 : i; }
+function ordenarVG(nomes, qtd) { return nomes.sort((a, b) => posVG(a) - posVG(b) || qtd(b) - qtd(a) || a.localeCompare(b)); }
 function videogameDe(x) {
   const t = String(x.produto || '').replace(/\([^)]*\)/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   let melhor = null;
@@ -1100,7 +1104,7 @@ function contagemGrupo(l, op) {
 function gruposPorVideogame(itens, op = {}) {
   const g = {};
   itens.forEach((x) => { const f = videogameDe(x); (g[f] = g[f] || []).push(x); });
-  const nomes = Object.keys(g).sort((a, b) => (a === 'Outros') - (b === 'Outros') || g[b].length - g[a].length || a.localeCompare(b));
+  const nomes = ordenarVG(Object.keys(g), (f) => g[f].length);
   // no PC (tela larga) os videogames ficam lado a lado em colunas (.vg-grade); no celular, um embaixo do outro
   return `<div class="vg-grade">${nomes.map((f) => {
     const k = op.ns ? `${op.ns}:${f}` : f;
