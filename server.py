@@ -419,6 +419,22 @@ def posicao_fila(acoes, k, e):
             lista.index(k) if k in lista else 10 ** 6, e.get("desde") or "")
 
 
+def ordenar_fila(acoes, itens):
+    """[(chave, espera)] na ordem da fila, por família. Quem tem "posicao" (posição fixa pedida pelo João, 1 = primeiro)
+    é encaixado nessa posição dentro da fila do modelo; os demais seguem posicao_fila."""
+    por_fam = {}
+    for k, e in sorted(itens, key=lambda x: posicao_fila(acoes, x[0], x[1])):
+        por_fam.setdefault(e.get("familia") or "", []).append((k, e))
+    saida = []
+    for lista in por_fam.values():
+        fixos = sorted((x for x in lista if x[1].get("posicao")), key=lambda x: int(x[1]["posicao"]))
+        resto = [x for x in lista if not x[1].get("posicao")]
+        for x in fixos:
+            resto.insert(max(0, int(x[1]["posicao"]) - 1), x)
+        saida += resto
+    return saida
+
+
 # Prioridade pedida pelo João para um cliente que ainda não apareceu nas coletas: fica pendente aqui (nome +
 # família) e é aplicada quando a análise registrar esse cliente na fila. Cliente com "prioridade" vai para o topo.
 PRIO_PENDENTE = os.path.join(BASE_DIR, "espera_prioridade.json")
@@ -683,7 +699,7 @@ def estoque_fila(reg=None):
     for u in unidades:  # quem (fila e itens de venda) essa unidade atende — o app faz a divisão na hora
         u["atende"] = [k for k, e in fila if e.get("familia") == u["familia"] and atende(e, u)] +                       [k for k, fam, desc in itens_venda if fam == u["familia"] and atende({"produto": desc}, u)]
     usadas = set()
-    for k, e in sorted(fila, key=lambda x: posicao_fila(acoes, x[0], x[1])):
+    for k, e in ordenar_fila(acoes, fila):
         fora = set(acoes.get(k.split("|")[0], {}).get("semUnidade") or [])  # unidades que o João desvinculou dele
         u = next((u for u in unidades if u["uid"] not in usadas and u["uid"] not in fora and k in u["atende"]), None)
         if u:
@@ -723,7 +739,7 @@ def alocar_disponiveis(reg, unidades, acoes):
     com_venda = {k[len("venda:"):].rsplit(":", 1)[0] + "|" + u["familia"]
                  for u in unidades for k in u.get("atende") or [] if k.startswith("venda:")}
     ativos = [(k, e) for k, e in reg.items() if not cliente_fora_da_fila(acoes, k, e) and k not in com_venda]
-    ativos.sort(key=lambda item: posicao_fila(acoes, *item))
+    ativos = ordenar_fila(acoes, ativos)
     dono, usados = {}, set(reservadas)
     manuais = []
     for k, e in ativos:
