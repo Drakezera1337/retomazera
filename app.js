@@ -1014,9 +1014,9 @@ function botaoConversa(link) {
   if (!link) return '';
   const m = link.match(/^https:\/\/wa\.me\/(\d+)(?:\?text=(.*))?$/);
   if (m && !NO_CELULAR) {
-    return `<a class="btn btn-verde" href="${esc(`whatsapp://send?phone=${m[1]}${m[2] ? `&text=${m[2]}` : ''}`)}">💬 Abrir conversa</a>`;
+    return `<a class="btn btn-verde" href="${esc(`whatsapp://send?phone=${m[1]}${m[2] ? `&text=${m[2]}` : ''}`)}">Abrir conversa</a>`;
   }
-  return `<a class="btn btn-verde" href="${esc(link)}" target="_blank" rel="noopener">💬 Abrir conversa</a>`;
+  return `<a class="btn btn-verde" href="${esc(link)}" target="_blank" rel="noopener">Abrir conversa</a>`;
 }
 function linkConversa(x) {
   const canal = (x.canal || '').toLowerCase();
@@ -1067,15 +1067,15 @@ function cartao(x) {
     ${x.motivo ? `<p><span class="rot">Por que chamar</span>${esc(x.motivo)}</p>` : ''}
     ${x.mensagem ? `<span class="rot">Sugestão de mensagem</span><div class="msg">${esc(comSaudacao(x.mensagem))}</div>` : ''}
     <div class="acoes">
-      ${x.mensagem ? `<button class="btn" data-copiar="${esc(chave)}">📋 Copiar</button>` : ''}
       ${botaoConversa(link)}
+      ${x.mensagem ? `<button class="btn" data-copiar="${esc(chave)}">Copiar mensagem</button>` : ''}
     </div>
     <div class="acoes">
-      ${a.excluido ? bt('excluido', true, '↩️ Restaurar', '') : `
-      ${bt('chamado', a.chamado, '✅ Chamei', '☑️ Já chamei')}
-      ${bt('fixado', a.fixado, '📌 Desafixar', '📌 Fixar')}
-      ${bt('vendido', a.vendido, '↩️ Desfazer venda', '💰 Vendido')}
-      ${bt('excluido', false, '', '🗑️ Excluir')}`}
+      ${a.excluido ? bt('excluido', true, 'Restaurar', '') : `
+      ${bt('chamado', a.chamado, '✓ Chamei', 'Já chamei')}
+      ${bt('fixado', a.fixado, 'Desafixar', 'Fixar')}
+      ${bt('vendido', a.vendido, 'Desfazer venda', 'Vendido')}
+      ${bt('excluido', false, '', 'Excluir')}`}
     </div>
   </div>`;
 }
@@ -1159,12 +1159,15 @@ function telaDia(dia, titulo) {
   const fontes = dia.fontes || {};
   return `<h1>${esc(titulo)}</h1>
     <p class="sub">Lista de ${esc(dataBR(dia.data))} (conversas das últimas ~24 h) · gerada ${esc(ago(dia.geradoEm))}</p>
-    ${dia.resumo ? `<div class="painel resumo">${esc(dia.resumo)}</div>` : ''}
-    ${(dia.rondas || []).length ? `<div class="painel rondas">${dia.rondas.slice().reverse().map((r) => `<p><b>🔄 ${esc(r.hora)}</b> ${esc(r.resumo)}</p>`).join('')}</div>` : ''}
+    <div class="metricas">
+      <div class="metrica"><small>Para chamar</small><b>${itens.length}</b></div>
+      <div class="metrica destaque"><small>Pendentes</small><b>${pendentes}</b></div>
+    </div>
     <div class="contagem">
-      <span class="chip">${itens.length} para chamar · ${pendentes} pendente(s)</span>
       ${Object.entries(porCanal).map(([c, n]) => { const [cls, nm] = CANAIS[c] || ['', c]; return `<span class="chip ${cls}">${esc(nm)} ${n}</span>`; }).join('')}
     </div>
+    ${dia.resumo ? `<div class="painel resumo">${esc(dia.resumo)}</div>` : ''}
+    ${(dia.rondas || []).length ? `<div class="painel rondas">${dia.rondas.slice().reverse().map((r) => `<p><b>🔄 ${esc(r.hora)}</b> ${esc(r.resumo)}</p>`).join('')}</div>` : ''}
     ${titulo === 'Chamar hoje' ? blocoNoite() + blocoChegou() + linkVendasHoje() + blocoRetornos(chavesDoDia) : ''}
     ${fixadosAntigos.length ? `<h2 style="margin:4px 0 8px">📌 Fixados</h2>${gruposPorVideogame(fixadosAntigos, { ns: 'fixados' })}<h2 style="margin:14px 0 8px">Lista do dia</h2>` : ''}
     ${itens.length ? gruposPorVideogame(itens, { ns: titulo === 'Chamar hoje' ? '' : `dia-${dia.data}` }) : '<div class="vazio">Ninguém para retomar a partir desse dia. 👍</div>'}
@@ -1191,14 +1194,15 @@ function telaSemana(chave) {
   const w = (chave && S.semanas.find((x) => x.semana === chave)) || S.semanas[0];
   const n = w.numeros || {};
   const outras = S.semanas.filter((x) => x.semana !== w.semana);
-  const difVendas = n.vendas_semana_anterior != null ? ` <span class="sub">(anterior: ${n.vendas_semana_anterior})</span>` : '';
   return `<h1>Semana ${esc(dataBR(w.inicio, false))} a ${esc(dataBR(w.fim, false))}</h1>
     <p class="sub">${esc(w.titulo || '')}</p>
-    <div class="painel">
-      <p style="margin:0"><b>${n.vendas ?? 0}</b> vendas${difVendas} · faturamento <b>${brl(n.faturamento)}</b></p>
-      <p style="margin:6px 0 0">Lucro <b>${brl(n.lucro)}</b>${n.lucro_semana_anterior != null ? ` <span class="sub">(anterior: ${brl(n.lucro_semana_anterior)})</span>` : ''} · ${n.compras ?? 0} compras</p>
-      ${n.clientes_sugeridos ? `<p style="margin:6px 0 0">Clientes sugeridos: ${n.clientes_sugeridos} · retomados ${n.retomados ?? 0} · convertidos ${n.convertidos ?? 0} · ficaram para trás ${n.ficaram_para_tras ?? 0}</p>` : ''}
+    <div class="metricas">
+      <div class="metrica"><small>Vendas</small><b>${n.vendas ?? 0}</b>${n.vendas_semana_anterior != null ? `<small>Anterior: ${n.vendas_semana_anterior}</small>` : ''}</div>
+      <div class="metrica"><small>Faturamento</small><b>${brl(n.faturamento)}</b></div>
+      <div class="metrica"><small>Lucro</small><b class="${Number(n.lucro) < 0 ? 'prejuizo' : 'lucro'}">${brl(n.lucro)}</b>${n.lucro_semana_anterior != null ? `<small>Anterior: ${brl(n.lucro_semana_anterior)}</small>` : ''}</div>
+      <div class="metrica"><small>Compras</small><b>${n.compras ?? 0}</b></div>
     </div>
+    ${n.clientes_sugeridos ? `<div class="painel">Clientes sugeridos: ${n.clientes_sugeridos} · retomados ${n.retomados ?? 0} · convertidos ${n.convertidos ?? 0} · ficaram para trás ${n.ficaram_para_tras ?? 0}</div>` : ''}
     ${w.resumo ? `<div class="painel resumo">${esc(w.resumo)}</div>` : ''}
     ${lista('✅ O que foi feito', w.feito)}
     ${lista('🏆 O que deu certo', w.deu_certo)}
