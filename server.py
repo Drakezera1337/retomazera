@@ -2272,6 +2272,34 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=BASE_DIR, **kw)
 
+    # --- Segurança dos arquivos (auditoria de 20/12/2026) ---
+    # A decisão é tomada no caminho JÁ decodificado: antes o filtro olhava a URL crua e
+    # "dados.%6Ason" ou "push_vapid.%70em" passavam. Barra também truques do Windows
+    # ("arq.json." e "arq.json::$DATA"), qualquer nome que comece com ponto e a listagem de pastas.
+    BLOQUEAR_SUFIXOS = (".json", ".pem", ".db", ".tmp", ".py", ".pyw", ".bat", ".ps1", ".md", ".txt",
+                        ".log", ".1", ".lock", ".spec")
+    BLOQUEAR_PASTAS = ("lembretes/", "coletas/", "semanas/", "noites/", "extension/")
+    LIBERAR = ("manifest.webmanifest",)
+
+    def translate_path(self, path):
+        real = super().translate_path(path)
+        # confere o nome pedido e o nome real no disco (nome curto 8.3, atalhos/links)
+        for alvo in (real, os.path.realpath(real)):
+            rel = os.path.relpath(alvo, os.path.realpath(BASE_DIR) if alvo != real else BASE_DIR).replace("\\", "/")
+            if rel == ".":
+                continue
+            partes = rel.lower().split("/")
+            nome = partes[-1]
+            if (partes[0] == ".." or any(p.startswith(".") or ":" in p or p != p.rstrip(". ") for p in partes)
+                    or rel.lower().startswith(self.BLOQUEAR_PASTAS) or ".bak" in nome
+                    or (nome.endswith(self.BLOQUEAR_SUFIXOS) and nome not in self.LIBERAR)):
+                return os.path.join(BASE_DIR, "__bloqueado__", "nao-existe")
+        return real
+
+    def list_directory(self, path):  # nunca lista o conteúdo das pastas
+        self.send_error(404)
+        return None
+
     def log_message(self, fmt, *args):
         pass
 
