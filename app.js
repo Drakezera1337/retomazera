@@ -7,7 +7,7 @@ const K = { cache: 'retomazera:cache', push: 'retomazera:push', acoesPendentes: 
 const lerJSON = (k, p) => { try { return JSON.parse(localStorage.getItem(k)) ?? p; } catch { return p; } };
 const gravarJSON = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem storage */ } };
 
-const S = { dias: [], semanas: [], noites: [], retornos: [], espera: [], estoque: [], ofertas: [], precos: {}, fotosOfertas: {}, gestao: {}, lancadas: {}, acoes: {}, cards: {}, mostrarExcluidos: false, ts: 0, status: null, carregando: false, erro: '' };
+const S = { dias: [], semanas: [], noites: [], retornos: [], espera: [], estoque: [], ofertas: [], garantias: [], precos: {}, fotosOfertas: {}, gestao: {}, lancadas: {}, acoes: {}, cards: {}, mostrarExcluidos: false, ts: 0, status: null, carregando: false, erro: '' };
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
@@ -39,15 +39,15 @@ async function carregar() {
   try {
     if (NO_PC) {
       const r = await api('lembretes');
-      S.dias = r.dias || []; S.semanas = r.semanas || []; S.noites = r.noites || []; S.retornos = r.retornos || []; S.espera = r.espera || []; S.estoque = r.estoque || []; S.ofertas = r.ofertas || []; S.precos = r.precos || {}; S.fotosOfertas = r.fotosOfertas || {}; S.fotosEstoque = r.fotosEstoque || {}; S.gestao = r.gestao || {}; S.lancadas = r.lancadas || {}; S.acoes = r.acoes || {}; S.ts = r.ts;
+      S.dias = r.dias || []; S.semanas = r.semanas || []; S.noites = r.noites || []; S.retornos = r.retornos || []; S.espera = r.espera || []; S.estoque = r.estoque || []; S.ofertas = r.ofertas || []; S.garantias = r.garantias || []; S.precos = r.precos || {}; S.fotosOfertas = r.fotosOfertas || {}; S.fotosEstoque = r.fotosEstoque || {}; S.gestao = r.gestao || {}; S.lancadas = r.lancadas || {}; S.acoes = r.acoes || {}; S.ts = r.ts;
       S.status = await api('status');
     } else if (Sync.enabled()) {
       const { 'lembretes.json': l, 'acoes.json': ac, 'fotos_ofertas.json': fo, 'fotos_estoque.json': fe } = await Sync.ler({ 'lembretes.json': { dias: [] }, 'acoes.json': {}, 'fotos_ofertas.json': {}, 'fotos_estoque.json': {} });
       S.fotosOfertas = fo || {}; S.fotosEstoque = fe || {};
-      S.dias = l.dias || []; S.semanas = l.semanas || []; S.noites = l.noites || []; S.retornos = l.retornos || []; S.espera = l.espera || []; S.estoque = l.estoque || []; S.ofertas = l.ofertas || []; S.precos = l.precos || {}; S.gestao = l.gestao || {}; S.lancadas = l.lancadas || {}; S.ts = l.ts || 0;
+      S.dias = l.dias || []; S.semanas = l.semanas || []; S.noites = l.noites || []; S.retornos = l.retornos || []; S.espera = l.espera || []; S.estoque = l.estoque || []; S.ofertas = l.ofertas || []; S.garantias = l.garantias || []; S.precos = l.precos || {}; S.gestao = l.gestao || {}; S.lancadas = l.lancadas || {}; S.ts = l.ts || 0;
       S.acoes = juntarAcoes(ac || {}, lerJSON(K.acoesPendentes, {}));
       enviarPendentes(ac || {});
-      gravarJSON(K.cache, { dias: S.dias, semanas: S.semanas, noites: S.noites, retornos: S.retornos, espera: S.espera, estoque: S.estoque, ofertas: S.ofertas, precos: S.precos, gestao: S.gestao, lancadas: S.lancadas, acoes: S.acoes, ts: S.ts });
+      gravarJSON(K.cache, { dias: S.dias, semanas: S.semanas, noites: S.noites, retornos: S.retornos, espera: S.espera, estoque: S.estoque, ofertas: S.ofertas, garantias: S.garantias, precos: S.precos, gestao: S.gestao, lancadas: S.lancadas, acoes: S.acoes, ts: S.ts });
     }
   } catch (err) {
     S.erro = err.message || String(err);
@@ -940,6 +940,60 @@ function telaComprar() {
     ${fechadas.length ? `<p class="sub"><a href="#" data-mostrar-excluidos="1">✅ ${fechadas.length} comprada(s)/descartada(s) — ${S.mostrarExcluidos ? 'esconder' : 'mostrar'}</a></p>${S.mostrarExcluidos ? gruposPorVideogame(fechadas, { ns: 'comprar-fechadas', pend: false, rotulo: 'oferta(s)', render: cartaoOferta }) : ''}` : ''}`;
 }
 
+// ---------------------------------------------------------------- garantias (queixas de quem já comprou)
+// A venda e o prazo (90 dias corridos) vêm da Gestão pelo servidor; aqui os dias são contados de novo porque
+// a lista pode ter sido publicada ontem. A situação marcada vai em acoes["garantia:<chave>"].
+const GAR_ST = { aberto: 'Aberta', analise: 'Em análise', resolvido: 'Resolvida', negado: 'Não coberta' };
+const diasEntre = (a, b) => Math.round((new Date(`${b}T12:00`) - new Date(`${a}T12:00`)) / 864e5);
+const nDias = (n) => `${n} ${n === 1 ? 'dia' : 'dias'}`;
+function statusGarantia(c) {
+  const a = S.acoes[`garantia:${c.chave}`];
+  return a?.status && (a.ts || 0) >= (c.status_ts || 0) ? a.status : c.status;
+}
+const garantiasAbertas = () => S.garantias.filter((c) => ['aberto', 'analise'].includes(statusGarantia(c)));
+function marcarGarantia(chave, status) {
+  salvarAcoes({ [`garantia:${chave}`]: { status, ts: Date.now() } });
+  toast(status === 'excluido' ? 'Queixa excluída' : `Situação: ${GAR_ST[status]}`);
+}
+function cartaoGarantia(c) {
+  const st = statusGarantia(c), chave = `gar:${c.chave}`, link = linkConversa(c);
+  S.cards[chave] = c;
+  let prazo;
+  if (!c.ate) prazo = '<div class="gar-prazo sem"><b>Venda não encontrada na Gestão</b><small>Ligue a queixa à venda na Gestão → Garantias</small></div>';
+  else {
+    const resta = diasEntre(hojeIso(), c.ate);
+    prazo = c.coberto
+      ? `<div class="gar-prazo dentro"><b>Na garantia</b><small>${resta > 0 ? `${resta === 1 ? 'falta' : 'faltam'} ${nDias(resta)}` : resta === 0 ? 'último dia hoje' : 'o prazo já acabou, mas reclamou a tempo'}</small></div>`
+      : `<div class="gar-prazo fora"><b>Fora da garantia</b><small>reclamou ${nDias(c.dia_queixa - c.prazo)} depois do fim</small></div>`;
+  }
+  const fone = foneBR(c);
+  const bt = (s, rot) => `<button class="btn btn-mini" data-garantia="${s}" data-chave="${esc(c.chave)}">${rot}</button>`;
+  return `<div class="item media ${st === 'resolvido' ? 'vendido' : ''}">
+    <div class="item-topo"><span class="item-nome">${esc(c.nome || 'Cliente')}${fone ? ` <span class="item-fone">${esc(fone)}</span>` : ''}</span>
+      <span class="chip">${esc(GAR_ST[st] || st)}</span></div>
+    <p><b>${esc(c.venda_nome || c.produto)}</b></p>
+    <p><span class="rot">Problema</span>${esc(c.problema)}</p>
+    ${c.detalhes ? `<p><span class="rot">Onde parou</span>${esc(c.detalhes)}</p>` : ''}
+    ${prazo}
+    <p class="sub">${c.venda_data ? `Vendido em ${esc(dataBR(c.venda_data, false))} · garantia até ${esc(c.ate.split('-').reverse().join('/'))} · ` : ''}reclamou em ${esc(dataBR(c.data_queixa, false))}${c.dia_queixa != null ? ` (dia ${c.dia_queixa} de ${c.prazo})` : ''}</p>
+    ${c.vinculo === 'nome' ? '<p class="sub">Venda achada só pelo nome: confira na Gestão se é ela mesmo.</p>' : ''}
+    ${c.obs ? `<p class="sub">Anotação: ${esc(c.obs)}</p>` : ''}
+    ${c.ultima_msg ? `<p class="sub">“${esc(c.ultima_msg)}”${c.ultima_data ? ` · ${esc(dataBR(c.ultima_data, false))}` : ''}</p>` : ''}
+    ${c.mensagem && !['resolvido', 'negado'].includes(st) ? `<div class="msg">${esc(comSaudacao(c.mensagem))}</div>` : ''}
+    <div class="acoes">${botaoConversa(link)}${c.mensagem ? `<button class="btn" data-copiar="${esc(chave)}">Copiar mensagem</button>` : ''}</div>
+    <div class="acoes">${['resolvido', 'negado'].includes(st) ? bt('aberto', 'Reabrir')
+      : `${st === 'analise' ? bt('aberto', 'Voltar para aberta') : bt('analise', 'Em análise')}${bt('resolvido', 'Resolvida')}${bt('negado', 'Não coberta')}`}${bt('excluido', 'Excluir')}</div>
+  </div>`;
+}
+function telaGarantias() {
+  const ordem = (c) => (statusGarantia(c) === 'aberto' ? 0 : 1);
+  const abertas = garantiasAbertas().sort((a, b) => ordem(a) - ordem(b) || (b.ultima_data || '').localeCompare(a.ultima_data || ''));
+  const fechadas = S.garantias.filter((c) => ['resolvido', 'negado'].includes(statusGarantia(c)));
+  return `<h1>Garantias</h1><p class="sub">Queixas de quem já comprou, tiradas das conversas. O prazo é de 90 dias corridos a partir da data da venda na Gestão.</p>
+    ${abertas.length ? `<div class="gar-grade">${abertas.map(cartaoGarantia).join('')}</div>` : '<div class="vazio">Nenhuma queixa em aberto. Quando um cliente reclamar de um item que comprou, ela aparece aqui.</div>'}
+    ${fechadas.length ? `<p class="sub"><a href="#" data-mostrar-excluidos="1">${fechadas.length} encerrada(s): ${S.mostrarExcluidos ? 'esconder' : 'mostrar'}</a></p>${S.mostrarExcluidos ? `<div class="gar-grade">${fechadas.map(cartaoGarantia).join('')}</div>` : ''}` : ''}`;
+}
+
 function telaRetornos() {
   const futuros = S.retornos.filter((r) => r.data >= hojeIso() && !acaoDe(r).excluido && !vendidoDepois(r));
   // agrupado por data (data grande no topo de cada grupo, recolhível; lembra os abertos no aparelho)
@@ -1445,6 +1499,7 @@ function rotear() {
   else if (h.startsWith('#/espera')) { html = telaEspera(); aba = 'espera'; }
   else if (h.startsWith('#/vendas')) { html = telaVendas(); aba = 'vendas'; }
   else if (h.startsWith('#/comprar')) { html = telaComprar(); aba = 'comprar'; }
+  else if (h.startsWith('#/garantias')) { html = telaGarantias(); aba = 'garantias'; }
   else if (h.startsWith('#/ajustes')) { html = telaAjustes(); aba = 'ajustes'; }
   else html = telaDia(S.dias[0], 'Chamar hoje');
   $('#view').innerHTML = html;
@@ -1474,6 +1529,8 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('.foto-grande')) { e.target.closest('.foto-grande').remove(); return; }
   const of = e.target.closest('[data-oferta]');
   if (of) { marcarOferta(of.dataset.chave, of.dataset.oferta); return; }
+  const ga = e.target.closest('[data-garantia]');
+  if (ga) { marcarGarantia(ga.dataset.chave, ga.dataset.garantia); return; }
   const mv = e.target.closest('[data-mover]');
   if (mv) { moverNaFila(mv.dataset.mover, Number(mv.dataset.dir)); return; }
   const orcB = e.target.closest('[data-orc]');
@@ -1526,7 +1583,7 @@ if (location.hash.startsWith('#config=')) {
 }
 if (!NO_PC) {
   const cache = lerJSON(K.cache, null);
-  if (cache?.dias) { S.dias = cache.dias; S.semanas = cache.semanas || []; S.noites = cache.noites || []; S.retornos = cache.retornos || []; S.espera = cache.espera || []; S.estoque = cache.estoque || []; S.ofertas = cache.ofertas || []; S.precos = cache.precos || {}; S.gestao = cache.gestao || {}; S.lancadas = cache.lancadas || {}; S.acoes = cache.acoes || {}; S.ts = cache.ts; }
+  if (cache?.dias) { S.dias = cache.dias; S.semanas = cache.semanas || []; S.noites = cache.noites || []; S.retornos = cache.retornos || []; S.espera = cache.espera || []; S.estoque = cache.estoque || []; S.ofertas = cache.ofertas || []; S.garantias = cache.garantias || []; S.precos = cache.precos || {}; S.gestao = cache.gestao || {}; S.lancadas = cache.lancadas || {}; S.acoes = cache.acoes || {}; S.ts = cache.ts; }
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 rotear();

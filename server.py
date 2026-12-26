@@ -354,6 +354,121 @@ def retornos_publicos():
     return sorted(ler_retornos().values(), key=lambda v: v.get("data", ""))
 
 
+# --------------------------------------------------------------------------- garantias (queixas de quem já comprou)
+# As análises devolvem "garantias"; aqui ficam registradas. A venda, o prazo de 90 dias e a situação vêm da
+# Gestão pelas regras de Gestao/garantia_casos.py (um lugar só para os dois programas). Banco: só leitura.
+GARANTIAS = os.path.join(BASE_DIR, "garantias.json")  # fora do git
+_gc = {"mod": None}
+
+
+def garantia_casos():
+    if _gc["mod"] is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("garantia_casos", r"D:\Loja\Programa\Gestao\garantia_casos.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        _gc["mod"] = m
+    return _gc["mod"]
+
+
+def ler_garantias():
+    try:
+        with open(GARANTIAS, encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def garantias_todas():
+    """Queixas das conversas + as anotadas na Gestão, com a venda, o prazo e a situação que vale:
+    a marcação mais recente entre a conversa, o botão do app (acoes["garantia:<chave>"]) e a Gestão."""
+    gc = garantia_casos()
+    reg, acoes = ler_garantias(), ler_acoes()
+    con = sqlite3.connect(GESTAO_DB, uri=True, timeout=10)
+    try:
+        na_gestao, vendas = {c["chave"]: c for c in gc.ler(con)}, gc.vendas(con)
+    finally:
+        con.close()
+    saida = []
+    for k in {**reg, **na_gestao}:
+        r, g = reg.get(k) or {}, na_gestao.get(k) or {}
+        c = {**g, **{x: v for x, v in r.items() if v not in (None, "") or x not in g}}
+        if g:  # o que foi corrigido na Gestão vale
+            c.update({x: g[x] for x in ("produto_id", "vinculo", "venda_data", "venda_nome", "venda_comprador", "data_queixa", "obs")})
+        a = acoes.get("garantia:" + k) or {}
+        marcas = [(int(x.get("status_ts") or 0), x["status"]) for x in (r, g) if x.get("status")]
+        if a.get("status"):
+            marcas.append((int(a.get("ts") or 0), a["status"]))
+        c["status_ts"], c["status"] = max(marcas, key=lambda m: m[0]) if marcas else (0, "aberto")
+        c["chave"] = k
+        c.pop("id", None)
+        saida.append(gc.montar(c, vendas))
+    saida.sort(key=lambda c: c.get("data_queixa") or "", reverse=True)
+    return saida
+
+
+def garantias_publicas():
+    """Para o app: sem as excluídas; as encerradas somem depois de 60 dias."""
+    try:
+        limite = (date.today() - timedelta(days=60)).isoformat()
+        fora = ("compras", "venda_comprador", "venda_preco", "serie", "origem")
+        return [{x: v for x, v in c.items() if x not in fora} for c in garantias_todas()
+                if c["status"] != "excluido" and (c["status"] in ("aberto", "analise") or (c.get("ultima_data") or c.get("data_queixa") or "") >= limite)]
+    except Exception as exc:  # noqa: BLE001
+        print(f"[garantias] {exc}")
+        return []
+
+
+def registrar_garantias(lista, origem_data):
+    """Guarda as queixas novas e atualiza as que continuam abertas. Um caso aberto por cliente e tipo (aparelho ou
+    controle). Queixa já encerrada só vira caso novo se o cliente reclamar de novo depois do encerramento.
+    Devolve quantas são novas."""
+    lista = [x for x in lista or [] if isinstance(x, dict) and str(x.get("problema") or "").strip()]
+    if not lista:
+        return 0
+    gc, reg, agora, novas = garantia_casos(), ler_garantias(), int(time.time() * 1000), 0
+    atuais = {c["chave"]: c for c in garantias_todas()}
+    for x in lista:
+        txt = lambda c, n: str(x.get(c) or "").strip()[:n]
+        dia = lambda c: txt(c, 10) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", txt(c, 10)) else origem_data
+        cli, tipo = chave_cliente(x), gc.tipo_queixa(txt("produto", 80))
+        ultima = dia("ultima_data")
+        meus = [k for k in reg if k.startswith(f"{cli}|{tipo}|")]
+        k = next((m for m in meus if atuais[m]["status"] not in gc.FECHADOS), None)
+        if k is None and any(ultima <= time.strftime("%Y-%m-%d", time.localtime((atuais[m]["status_ts"] or 0) / 1000)) for m in meus):
+            continue  # é a mesma queixa que já foi encerrada
+        antigo, inicio = reg.get(k) or {}, dia("data_queixa")
+        if k is None:
+            if f"{cli}|{tipo}|{inicio}" in reg:  # voltou a reclamar do que já tinha sido encerrado
+                inicio = ultima
+            k = f"{cli}|{tipo}|{inicio}"
+            novas += 1
+        novo = {"chave": k, "nome": txt("nome", 80), "canal": txt("canal", 20).lower(), "contato": txt("contato", 200),
+                "produto": txt("produto", 80), "problema": txt("problema", 300), "detalhes": txt("detalhes", 500),
+                "ultima_msg": txt("ultima_msg", 300), "mensagem": txt("mensagem", 600)}
+        caso = {"status": "aberto", "status_ts": 0, "data_queixa": inicio, **antigo, **{c: v for c, v in novo.items() if v}}
+        caso["ultima_data"] = max(ultima, antigo.get("ultima_data") or "")
+        if x.get("resolvido") is True and caso["status"] != "resolvido":  # o cliente disse que deu certo / o João trocou
+            caso.update(status="resolvido", status_ts=agora)
+        reg[k] = caso
+        atuais[k] = {**atuais.get(k, {}), **caso}
+    with _lock:
+        tmp = GARANTIAS + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(reg, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, GARANTIAS)
+    return novas
+
+
+def registrar_garantias_da_analise(corpo, data):
+    try:
+        return registrar_garantias(corpo.get("garantias") or [], data)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[garantias] {exc}")
+        return 0
+
+
 # --------------------------------------------------------------------------- fila de espera
 FAMILIAS = [  # (família, regex) — a ordem importa: o mais específico primeiro
     ("PS5", r"\bps ?5\b|playstation ?5"), ("PS4 Pro", r"\bps ?4 ?pro\b"), ("PS4", r"\bps ?4\b|playstation ?4"),
@@ -1355,7 +1470,7 @@ def publicar_gist():
 def _publicar_gist():
     corpo = {"dias": dias_locais(), "semanas": semanas_locais(), "noites": noites_locais(), "retornos": retornos_publicos(),
              "espera": espera_publica(), "estoque": estoque_fila(), "ofertas": ofertas_publicas(), "precos": precos_referencia(),
-             "gestao": opcoes_gestao(), "lancadas": lancadas_publicas(), "ts": int(time.time() * 1000)}
+             "garantias": garantias_publicas(), "gestao": opcoes_gestao(), "lancadas": lancadas_publicas(), "ts": int(time.time() * 1000)}
     arquivos = {"lembretes.json": {"content": json.dumps(corpo, ensure_ascii=False)}}
     fotos = json.dumps(fotos_ofertas_publicas())
     if fotos != _gist_pendente.get("fotos"):  # fotos pesam: só vão quando mudam (no mesmo PATCH)
@@ -1464,6 +1579,7 @@ def salvar_dia(corpo):
     agendadas = limpar_agendadas(corpo.get("agendadas") or [])
     registrar_retornos(corpo.get("retornos") or [], data)
     registrar_ofertas(corpo.get("ofertas") or [], data)
+    registrar_garantias_da_analise(corpo, data)
     try:
         registrar_espera(corpo.get("espera") or [], data)
     except Exception as exc:  # noqa: BLE001
@@ -2001,6 +2117,7 @@ def juntar_ronda(data, rodada, corpo):
     registrar_retornos(corpo.get("retornos") or [], data)
     mudou += len([x for x in corpo.get("ofertas") or [] if isinstance(x, dict)])
     registrar_ofertas(corpo.get("ofertas") or [], data)
+    mudou += registrar_garantias_da_analise(corpo, data)
     try:
         registrar_espera(corpo.get("espera") or [], data)
     except Exception as exc:  # noqa: BLE001
@@ -2089,6 +2206,7 @@ def analisar_noite(data, notificar=True, forcar=False):
         limpas = limpar_agendadas(corpo.get("agendadas") or [])
         registrar_retornos(corpo.get("retornos") or [], data)
         registrar_ofertas(corpo.get("ofertas") or [], data)
+        registrar_garantias_da_analise(corpo, data)
         try:
             registrar_espera(corpo.get("espera") or [], data)
         except Exception as exc:  # noqa: BLE001
@@ -2351,10 +2469,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(self.status_json())
         if path == "/api/lembretes":
             return self._json({"dias": dias_locais(), "semanas": semanas_locais(), "noites": noites_locais(), "acoes": ler_acoes(),
-                               "retornos": retornos_publicos(),
+                               "retornos": retornos_publicos(), "garantias": garantias_publicas(),
                                "espera": espera_publica(), "estoque": estoque_fila(), "ofertas": ofertas_publicas(), "precos": precos_referencia(),
                                "fotosOfertas": fotos_ofertas_publicas(), "fotosEstoque": fotos_estoque_grandes(), "gestao": opcoes_gestao(), "lancadas": lancadas_publicas(),
                                "ts": int(time.time() * 1000)})
+        if path == "/api/garantias":  # a Gestão busca aqui as queixas (tela Garantias)
+            try:
+                return self._json({"garantias": garantias_todas()})
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"erro": str(exc)}, 500)
         if path == "/api/analise":  # a extensão pergunta: a análise dessa coleta já ficou pronta?
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             data, turno = q.get("data", [""])[0], q.get("turno", [""])[0]

@@ -165,7 +165,7 @@ b, strong { font-weight: 650; }
 .abas {
   grid-row: 3;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   background: var(--card);
   border-top: 1px solid var(--borda);
   padding:
@@ -336,6 +336,31 @@ b, strong { font-weight: 650; }
 }
 
 .vg-grade > .grupo-fila { margin: 0; }
+
+/* GARANTIAS */
+.gar-grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  gap: 14px;
+  margin: 12px 0 20px;
+  align-items: start;
+}
+.gar-grade > .item { margin: 0; }
+.gar-prazo {
+  --gar: var(--suave);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 10px 0 6px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--gar) 11%, var(--card));
+}
+.gar-prazo b { color: var(--gar); }
+.gar-prazo small { color: var(--texto); font-size: 13px; }
+.gar-prazo.dentro { --gar: var(--verde); }
+.gar-prazo.fora { --gar: var(--alta); }
 
 .grupo-fila > summary {
   display: flex;
